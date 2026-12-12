@@ -10,6 +10,24 @@ import enforcer, { ChainInfo, SidechainInfo } from './enforcer';
 import { ChainModuleContext } from './module';
 import { cockpit } from './cockpit';
 import { miningStats } from './mining';
+import { coinbaseMaturity, immatureOutputs, maxCoinbaseMaturity } from './maturity';
+import bitcoinApi from '../api/bitcoin/bitcoin-api-factory';
+
+/** Each block's coinbase txid by block hash (immature coinbases: the last 4,032 blocks), bounded */
+const COINBASE_MAX = 20000;
+const coinbaseTxids = new Map<string, string>();
+async function coinbaseTxid(blockHash: string): Promise<string> {
+  const known = coinbaseTxids.get(blockHash);
+  if (known) {
+    return known;
+  }
+  const txid = (await bitcoinApi.$getCoinbaseTx(blockHash)).txid;
+  coinbaseTxids.set(blockHash, txid);
+  while (coinbaseTxids.size > COINBASE_MAX) {
+    coinbaseTxids.delete(coinbaseTxids.keys().next().value as string);
+  }
+  return txid;
+}
 
 // Read-only JSON for the chain profiles. Rate limiting is nginx's, as for every /api/v1 route.
 //
@@ -25,6 +43,8 @@ import { miningStats } from './mining';
 //   GET drivechain/stats               per-sidechain totals over the index
 //   GET drivechain/cockpit?window=&slot=   statistics over a window of blocks, and the live state
 //   GET drivechain/mining?window=      pools by coinbase tag (DATUM miners), hashrate, difficulty, retarget, epochs
+//   GET chain/address/:address/immature    eCash: the address's unspent coinbase outputs not yet mature (100
+//                                      confirmations, 4,032 for coinbases from block 987,840: chain/maturity.ts)
 //
 // Chain module hooks (chain/modules/<id>/), under /api/v1/chain/:
 //   GET chain/tx/:txid                 the module's describeTx: what a transaction does on this chain
@@ -143,6 +163,9 @@ class DrivechainRoutes {
       .get(prefix + 'drivechain/stats', wrap(async (req, res) => { res.json(drivechain.getStats()); }))
       .get(prefix + 'drivechain/cockpit', wrap(this.$getCockpit))
       .get(prefix + 'drivechain/mining', wrap(this.$getMining));
+    if (PROFILE.kind === 'l1') {
+      app.get(prefix + 'chain/address/:address/immature', wrap(this.$getImmature));
+    }
     this.initModule(app, prefix + 'chain/');
   }
 
@@ -272,6 +295,34 @@ class DrivechainRoutes {
       const mining: any = await cached('mininginfo', 10000, () => bitcoinClient.getMiningInfo().catch(() => null));
       return { ...stats, node: mining ? { difficulty: mining.difficulty, networkhashps: mining.networkhashps } : null, indexReady: drivechain.isReady() };
     }));
+  };
+
+  /**
+   * GET chain/address/:address/immature   the address's immature coinbase outputs (unspent: they cannot be spent
+   * yet), their sum, and the maturity rule; the soonest 200 listed
+   */
+  private $getImmature = async (req: Request, res: Response): Promise<void> => {
+    const address = String(req.params.address);
+    if (!/^[a-z0-9]{2,120}$/i.test(address)) {
+      return handleError(req, res, 400, 'Invalid address');
+    }
+    const tip = Number(await cached('blockcount', 5000, () => bitcoinClient.getBlockCount()));
+    let answer: any;
+    try {
+      answer = await cached('immature:' + address + ':' + tip, 30000, async () => {
+        const outputs = await immatureOutputs(await bitcoinApi.$getAddressUtxos(address), tip, coinbaseTxid);
+        return {
+          tip,
+          rule: { before: coinbaseMaturity(0), from: NETWORK.coinbaseMaturity ?? null, max: maxCoinbaseMaturity() },
+          sum: outputs.reduce((a, o) => a + o.value, 0),
+          count: outputs.length,
+          outputs: outputs.slice(0, 200),
+        };
+      });
+    } catch (e) {
+      return handleError(req, res, 503, 'The address\'s unspent outputs are not available' + (e instanceof Error && /too long|limit/i.test(e.message) ? ': too many' : ''));
+    }
+    res.json(answer);
   };
 
   private $getBlocks = async (req: Request, res: Response): Promise<void> => {

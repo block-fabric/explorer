@@ -28,13 +28,20 @@ export interface Network {
    * block before it, with a `halfLife` in seconds; no retarget windows from there. Absent: none.
    */
   asert?: { height: number; halfLife: number };
+  /**
+   * eCash 1.4.0 (Backbone 0.2.10): a coinbase mined at `height` or later needs `blocks` confirmations, not Bitcoin's
+   * 100, before it can be spent (chain/maturity.ts). Absent: 100 throughout.
+   */
+  coinbaseMaturity?: { height: number; blocks: number };
 }
 
 export const NETWORKS: Record<NetworkId, Network> = {
   // ecash-v1.1.0-core31.1 (src/kernel/chainparams.cpp): difficulty 2.6e9 at the fork, then 288-block retargets
   ecash: { id: 'ecash', name: 'Mainnet', bech32: 'bc', minDifficultyBlocks: false, fork: { height: 973728, bits: 0x1901a6e1, interval: 288 },
     // eCash 1.3.0: aserti3-2d from block 987,840 (anchor 987,839), a 2-day half-life
-    asert: { height: 987840, halfLife: 172800 } },
+    asert: { height: 987840, halfLife: 172800 },
+    // eCash 1.4.0: coinbases from block 987,840 mature after 4,032 blocks (4 weeks)
+    coinbaseMaturity: { height: 987840, blocks: 4032 } },
   // difficulty 1e9 at the fork, then Bitcoin's retarget
   ecashbeta: { id: 'ecashbeta', name: 'Betanet', bech32: 'bc', minDifficultyBlocks: false, fork: { height: 967680, bits: 0x19044b7e } },
   ecashtest: { id: 'ecashtest', name: 'Testnet', bech32: 'tb', minDifficultyBlocks: true, fork: null },

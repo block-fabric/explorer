@@ -155,7 +155,16 @@ const drivechainDocs = (): ApiDoc[] => [
     title: 'GET Drivechain Mining',
     url: '/v1/drivechain/mining',
     description: 'Mining pools by coinbase tag (DATUM miners), hashrate, difficulty, the retarget and epochs. '
-      + '<code>window</code> is a number of blocks (default 1008; 0 means everything indexed).',
+      + '<code>window</code> is a number of blocks (default 1008; 0 means everything indexed). From block 987,840 '
+      + '<code>retarget.rule</code> is <code>asert</code>: the difficulty adjusts every block, <code>retarget.asert</code> gives the next block\'s exact bits.',
+  }),
+  endpoint({
+    category: 'drivechain',
+    fragment: 'address-immature',
+    title: 'GET Address Immature Coinbases',
+    url: '/v1/chain/address/:address/immature',
+    description: 'The address\'s coinbase outputs that cannot be spent yet: 100 confirmations, 4,032 for coinbases mined from '
+      + 'block 987,840. <code>sum</code> and <code>count</code>, and the soonest 200 with <code>maturesAt</code> (the first block that can spend it) and <code>blocksLeft</code>.',
   }),
 ];
 

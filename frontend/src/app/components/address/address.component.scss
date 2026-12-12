@@ -133,3 +133,8 @@ h1 {
   padding-bottom: 0;
   font-size: 0.8rem;
 }
+
+/* eCash Explorer: immature coinbases */
+.immature-amount { color: #f5b83d; }
+.immature-note { font-size: 0.8em; color: var(--transparent-fg); white-space: normal; }
+.immature-tag { font-size: 0.85em; font-weight: 700; padding: 0 5px; border-radius: 4px; color: #f5b83d; border: 1px solid #f5b83d88; background: #f5b83d1f; }

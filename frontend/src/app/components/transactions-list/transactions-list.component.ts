@@ -24,6 +24,7 @@ import { DrivechainLiveService } from '@app/chain/drivechain-live.service';
 import { PROFILE, slotMarkId } from '@app/chain/profiles';
 import { L2LiveService } from '@app/chain/l2/full/l2-live.service';
 import { L2ApiService } from '@app/chain/l2/l2-api.service';
+import { CoinbaseMaturityState, coinbaseMaturityState } from '@app/chain/maturity';
 @Component({
   selector: 'app-transactions-list',
   templateUrl: './transactions-list.component.html',
@@ -528,6 +529,27 @@ export class TransactionsListComponent implements OnInit, OnChanges, OnDestroy {
 
   // eCash Explorer: drivechain labels of the outputs (chain/output-labels.ts), once per transaction
   private chainLabelCache = new Map<string, (OutputLabel | null)[]>();
+  /**
+   * eCash Explorer: an immature coinbase (100 confirmations, 4,032 for coinbases from block 987,840: chain/maturity.ts),
+   * null otherwise (its outputs are unspent: none can be spent before it matures)
+   */
+  immature(tx: Transaction): CoinbaseMaturityState | null {
+    if (!tx?.vin?.[0]?.is_coinbase || !tx.status?.confirmed) {
+      return null;
+    }
+    const tip = this.stateService.latestBlockHeight;
+    const key = tx.txid + ':' + tip;
+    if (!this.maturityCache.has(key)) {
+      if (this.maturityCache.size > 500) {
+        this.maturityCache.clear();
+      }
+      const s = coinbaseMaturityState(tx.status.block_height, tip);
+      this.maturityCache.set(key, s?.immature ? s : null);
+    }
+    return this.maturityCache.get(key) ?? null;
+  }
+  private maturityCache = new Map<string, CoinbaseMaturityState | null>();
+
   chainLabels(tx: Transaction): (OutputLabel | null)[] {
     let labels = this.chainLabelCache.get(tx.txid);
     if (!labels) {

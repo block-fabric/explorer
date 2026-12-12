@@ -164,7 +164,7 @@ TX_BODY['flush'] = TX_BODY['freebank'] = TX_BODY['l1']
 FLUSH_RATE, FLUSH_BURST = '5r/s', 20
 # Every GET of an explorer's API, per client (the visitor behind Cloudflare: CLOUDFLARE): API_RATE, API_BURST more at
 # once (a page fires a few dozen at load). The listings that walk the chain's history (blocks by height, the drivechain
-# index's blocks, blocks-bulk), which make the backend rebuild blocks it does not keep, at most HISTORY_RATE: a scraper
+# index's blocks, blocks-bulk, an address's immature coinbases), which make the backend rebuild blocks it does not keep, at most HISTORY_RATE: a scraper
 # walking every block held the mainnet backend at its heap limit (2026-11-18)
 API_RATE, API_BURST = '10r/s', 120
 HISTORY_RATE, HISTORY_BURST = '2r/s', 20
@@ -584,11 +584,11 @@ map $uri $explorer_net_key {{
     default                                               "";
 }}
 map $uri $explorer_history_key {{
-    "~^(/[a-z0-9-]+)?/api/(v1/)?(blocks/[0-9]+|blocks-bulk/|drivechain/blocks|l2/blocks)"  $binary_remote_addr;
+    "~^(/[a-z0-9-]+)?/api/(v1/)?(blocks/[0-9]+|blocks-bulk/|drivechain/blocks|l2/blocks|chain/address/[^/]+/immature)"  $binary_remote_addr;
     default                                               "";
 }}
 map $uri $explorer_net_history_key {{
-    "~^(/[a-z0-9-]+)?/api/(v1/)?(blocks/[0-9]+|blocks-bulk/|drivechain/blocks|l2/blocks)"  $explorer_client;
+    "~^(/[a-z0-9-]+)?/api/(v1/)?(blocks/[0-9]+|blocks-bulk/|drivechain/blocks|l2/blocks|chain/address/[^/]+/immature)"  $explorer_client;
     default                                               "";
 }}
 limit_req_zone $explorer_api_key zone=explorer_api:20m rate={API_RATE};

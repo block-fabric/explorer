@@ -98,7 +98,11 @@
                 }
                 <td class="address-cell">
                   <div [ngSwitch]="true">
-                    <ng-container *ngSwitchCase="vin.is_coinbase"><span i18n="transactions-list.coinbase">Coinbase</span><ng-template [ngIf]="network !== 'liquid' && network !== 'liquidtestnet'">&nbsp;<span i18n="transactions-list.newly-generated-coins">(Newly Generated Coins)</span></ng-template><br /><a placement="bottom" [ngbTooltip]="vin.scriptsig | hex2ascii"><span class="badge bg-secondary scriptmessage longer">{{ vin.scriptsig | hex2ascii }}</span></a></ng-container>
+                    <ng-container *ngSwitchCase="vin.is_coinbase"><span i18n="transactions-list.coinbase">Coinbase</span><ng-template [ngIf]="network !== 'liquid' && network !== 'liquidtestnet'">&nbsp;<span i18n="transactions-list.newly-generated-coins">(Newly Generated Coins)</span></ng-template><br />
+                      <!-- eCash Explorer: an immature coinbase: when its outputs can be spent -->
+                      <span *ngIf="immature(tx) as m" class="chain-label immature-label" style="--cl: #f5b83d" [ngbTooltip]="'This coinbase needs ' + (m.maturity | number) + ' confirmations before it can be spent (eCash: 4,032 for coinbases from block 987,840, 100 before). Block ' + (m.maturesAt | number) + ' is the first that can spend it.'" placement="bottom">
+                        <span class="cl-tag">immature</span><span>matures in {{ m.blocksLeft | number }} {{ m.blocksLeft === 1 ? 'block' : 'blocks' }} (at block {{ m.maturesAt | number }}, ~{{ m.eta | date:'MMM d, HH:mm' }})</span>
+                      </span><br *ngIf="immature(tx)" /><a placement="bottom" [ngbTooltip]="vin.scriptsig | hex2ascii"><span class="badge bg-secondary scriptmessage longer">{{ vin.scriptsig | hex2ascii }}</span></a></ng-container>
                     <ng-container *ngSwitchCase="vin.is_pegin">
                       <span i18n="transactions-list.peg-in">Peg-in</span>
                     </ng-container>
@@ -381,6 +385,10 @@
                     <!-- eCash Explorer: a payout of a withdrawal from a sidechain -->
                     <span *ngIf="vout.scriptpubkey_address && chainLabels(tx)[vindex] as cl" class="chain-label small-label" [style.--cl]="cl.color" [ngbTooltip]="cl.help" placement="bottom">
                       <span class="cl-tag">{{ cl.tag }}</span> @if (cl.slot !== undefined) {<app-sidechain-label [slot]="cl.slot" [markOf]="chainName(cl.slot)" [name]="cl.text"></app-sidechain-label>} @else {<span>{{ cl.text }}</span>}
+                    </span>
+                    <!-- eCash Explorer: an output of an immature coinbase -->
+                    <span *ngIf="vout.value > 0 && immature(tx) as m" class="chain-label small-label" style="--cl: #f5b83d" [ngbTooltip]="'Spendable from block ' + (m.maturesAt | number) + ' (' + (m.maturity | number) + ' confirmations), ~' + (m.eta | date:'MMM d, HH:mm')" placement="bottom">
+                      <span class="cl-tag">immature</span><span>{{ m.blocksLeft | number }} {{ m.blocksLeft === 1 ? 'block' : 'blocks' }} to go</span>
                     </span>
                   </div>
                   <ng-template #scriptpubkey_type>

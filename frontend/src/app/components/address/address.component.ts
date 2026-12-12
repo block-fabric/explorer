@@ -2,7 +2,7 @@ import { Component, OnInit, OnDestroy, HostListener } from '@angular/core';
 import { UntypedFormBuilder, UntypedFormGroup } from '@angular/forms';
 import { ActivatedRoute, ParamMap } from '@angular/router';
 import { ElectrsApiService } from '@app/services/electrs-api.service';
-import { switchMap, filter, catchError, map, tap } from 'rxjs/operators';
+import { switchMap, filter, catchError, map, tap, startWith, debounceTime } from 'rxjs/operators';
 import { Address, ChainStats, Transaction, Utxo, Vin } from '@interfaces/electrs.interface';
 import { WebsocketService } from '@app/services/websocket.service';
 import { StateService } from '@app/services/state.service';
@@ -15,6 +15,7 @@ import { AddressInformation } from '@interfaces/node-api.interface';
 import { AddressTypeInfo } from '@app/shared/address-utils';
 import { extractTapLeaves, fillTapTree, convertTextToBuffer, PsbtKeyValue } from '@app/shared/transaction.utils';
 import { NO_ADDRESS_INDEX, PROFILE } from '@app/chain/profiles';
+import { ChainApiService } from '@app/chain/chain-api.service';
 
 class AddressStats implements ChainStats {
   address: string;
@@ -113,6 +114,9 @@ export class AddressComponent implements OnInit, OnDestroy {
   chainName = PROFILE.name;
   transactions: Transaction[];
   utxos: Utxo[];
+  /** eCash Explorer: the immature part of the balance (coinbases not yet spendable), the soonest to mature */
+  immature: { sum: number; count: number; next: { height: number; maturesAt: number; blocksLeft: number } | null; eta: number | null } | null = null;
+  private immatureSubscription: Subscription;
   isLoadingTransactions = true;
   retryLoadMore = false;
   error: any;
@@ -155,6 +159,7 @@ export class AddressComponent implements OnInit, OnDestroy {
     private apiService: ApiService,
     private seoService: SeoService,
     private formBuilder: UntypedFormBuilder,
+    private chainApi: ChainApiService,
   ) { }
 
   ngOnInit(): void {
@@ -254,6 +259,7 @@ export class AddressComponent implements OnInit, OnDestroy {
         }),
         switchMap((address) => {
           this.address = address;
+          this.loadImmature(address.address);
           this.updateChainStats();
           this.isLoadingAddress = false;
           this.isLoadingTransactions = true;
@@ -662,7 +668,27 @@ export class AddressComponent implements OnInit, OnDestroy {
     }
   }
 
+  /**
+   * eCash Explorer: the address's immature coinbase outputs (GET chain/address/:address/immature; chain/maturity.ts),
+   * again at each new block; none on a sidechain's explorer or for an address without outputs
+   */
+  private loadImmature(address: string): void {
+    this.immatureSubscription?.unsubscribe();
+    this.immature = null;
+    if (PROFILE.kind !== 'l1' || !address || !(this.address?.chain_stats?.funded_txo_count > 0)) {
+      return;
+    }
+    this.immatureSubscription = this.stateService.chainTip$.pipe(
+      startWith(null),
+      debounceTime(500),
+      switchMap(() => this.chainApi.get<any>('chain/address/' + encodeURIComponent(address) + '/immature').pipe(catchError(() => of(null)))),
+    ).subscribe((r) => {
+      this.immature = r && r.sum > 0 ? { sum: r.sum, count: r.count, next: r.outputs?.[0] ?? null, eta: r.outputs?.[0] ? Date.now() + r.outputs[0].blocksLeft * 600_000 : null } : null;
+    });
+  }
+
   ngOnDestroy(): void {
+    this.immatureSubscription?.unsubscribe();
     this.mainSubscription.unsubscribe();
     this.mempoolTxSubscription.unsubscribe();
     this.mempoolRemovedTxSubscription.unsubscribe();
