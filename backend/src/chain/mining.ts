@@ -1,15 +1,19 @@
 import drivechain, { DrivechainBlock } from './drivechain';
 import { BLOCK_SPACING, HALVING_INTERVAL, NETWORK, RETARGET_INTERVAL } from './networks';
 import { normalizeTag } from './pools';
-import { estimateFactor, forkDifficulty, interval, nextRetarget, periodStart } from './retarget';
+import {
+  ASERT_HORIZON_BLOCKS, AsertAnchor, asertHeight, asertState, estimateFactor, forkDifficulty, interval, isAsert, nextRetarget,
+  periodStart,
+} from './retarget';
 
 /**
  * Mining statistics of eCash, over a window of blocks of the drivechain index (which reads every coinbase): pools by
  * coinbase tag (DATUM pools with their miners), hashrate and difficulty, the retarget, block times, halving epochs.
  *
  * Difficulty (chain/retarget.ts): Bitcoin's, retargeting every 2016 blocks to 10-minute blocks (at most 4x either way),
- * up to the network's fork block, which resets it; from there mainnet's dampened retarget every 288 blocks. The next
- * difficulty is estimated from the current period's pace (the fork's is known).
+ * up to the network's fork block, which resets it; from there mainnet's dampened retarget every 288 blocks, until
+ * block 987,840, from which ASERT sets every block's (no windows). The next difficulty is estimated from the current
+ * period's pace (the fork's is known); under ASERT it is exact.
  */
 
 export interface RetargetParams {
@@ -31,10 +35,25 @@ const median = (xs: number[]): number => {
 /**
  * Where the chain is in its retarget period after `tip`, and the difficulty the next retarget would set at the pace so
  * far. `start` is the first block of the period (periodStart), when indexed. `rule` names the next retarget's rule:
- * 'bitcoin', 'fork' (the fork block's reset to a fixed difficulty) or 'dampened' (mainnet's from the fork).
+ * 'bitcoin', 'fork' (the fork block's reset to a fixed difficulty), 'dampened' (mainnet's from the fork),
+ * 'asert-start' (the window ends at ASERT's first block: no retarget there, ASERT takes over from the current
+ * difficulty) or 'asert' (ASERT sets the next block's: `asert` its state, exact with the anchor; one-block periods).
+ * `asert`: under ASERT, its anchor, the tip's bits and a block up to 144 back (the recent pace).
  */
 export function retargetState(p: RetargetParams, tip: { height: number; time: number; difficulty: number },
-  start: { height: number; time: number } | null): any {
+  start: { height: number; time: number } | null,
+  asert?: { anchor: AsertAnchor | null; tipBits: number; from: { height: number; time: number; bits: number } | null }): any {
+  const activation = asertHeight();
+  if (isAsert(tip.height + 1)) {
+    const state = asert?.anchor ? asertState(asert.anchor, { height: tip.height, time: tip.time, bits: asert.tipBits }, asert.from) : null;
+    const pace = state?.recent && state.recent.pace > 0 ? state.recent.pace : null;
+    return {
+      periodStart: tip.height + 1, nextRetarget: tip.height + 1, interval: 1, rule: 'asert',
+      forkHeight: NETWORK.fork?.height ?? null, asertHeight: activation, nextInterval: 1, blocksLeft: 1, progress: 0,
+      avgBlockTime: pace, nextDifficulty: state ? state.nextDifficulty : null, change: state ? state.nextChange / 100 : null,
+      eta: tip.time + (pace ?? BLOCK_SPACING), minDifficultyAfter: null, asert: state,
+    };
+  }
   const first = periodStart(tip.height);
   const next = nextRetarget(tip.height);
   const length = next - first;
@@ -46,8 +65,9 @@ export function retargetState(p: RetargetParams, tip: { height: number; time: nu
     periodStart: first,
     nextRetarget: next,
     interval: length,
-    rule: fork !== null ? 'fork' : interval(next) !== RETARGET_INTERVAL ? 'dampened' : 'bitcoin',
+    rule: isAsert(next) ? 'asert-start' : fork !== null ? 'fork' : interval(next) !== RETARGET_INTERVAL ? 'dampened' : 'bitcoin',
     forkHeight: NETWORK.fork?.height ?? null,
+    asertHeight: activation,
     nextInterval: interval(next),
     blocksLeft: next - tip.height,
     progress: done / length,
@@ -186,11 +206,29 @@ export function miningStats(window: number, retarget: RetargetParams): any {
     histogram,
     difficulty,
     retarget: last ? retargetState(retarget, { height: last.height, time: last.time, difficulty: regular(blocks) ?? last.miner!.difficulty },
-      drivechain.range(periodStart(last.height), periodStart(last.height))[0] ?? null) : null,
+      drivechain.range(periodStart(last.height), periodStart(last.height))[0] ?? null, asertInputs(last)) : null,
     halving: {
       epoch, subsidy: 50 / Math.pow(2, epoch), nextHalving, blocksLeft: nextHalving - tip,
       progress: (tip - epoch * HALVING_INTERVAL) / HALVING_INTERVAL, eta: last ? last.time + (nextHalving - tip) * BLOCK_SPACING : null,
     },
+  };
+}
+
+/** Under ASERT, its anchor (block 987,839 and its parent's time), the tip's bits and the block 144 back, from the index */
+function asertInputs(last: DrivechainBlock): Parameters<typeof retargetState>[3] {
+  const activation = asertHeight();
+  if (activation === null || !isAsert(last.height + 1)) {
+    return undefined;
+  }
+  const [parent, anchor] = drivechain.range(activation - 2, activation - 1);
+  const fromHeight = Math.max(activation - 1, last.height - ASERT_HORIZON_BLOCKS);
+  const from = fromHeight < last.height ? drivechain.range(fromHeight, fromHeight)[0] : undefined;
+  const bits = (b: DrivechainBlock | undefined): number | null => b?.miner?.bits ? parseInt(b.miner.bits, 16) : null;
+  return {
+    anchor: anchor?.height === activation - 1 && parent?.height === activation - 2 && bits(anchor) !== null && bits(last) !== null
+      ? { height: anchor.height, bits: bits(anchor)!, parentTime: parent.time } : null,
+    tipBits: bits(last) ?? 0,
+    from: from && bits(from) !== null ? { height: from.height, time: from.time, bits: bits(from)! } : null,
   };
 }
 

@@ -1,6 +1,7 @@
 import config from '../config';
 import { l2Role, nodeSidechain } from '../chain/profile';
 import * as retarget from '../chain/retarget';
+import { Network, NETWORK } from '../chain/networks';
 import { IDifficultyAdjustment } from '../mempool.interfaces';
 import blocks from './blocks';
 
@@ -17,7 +18,25 @@ export interface DifficultyAdjustment {
   adjustedTimeAvg;               // Expected block interval with hashrate implied over last 504 blocks
   timeOffset: number;            // (Testnet) Time since last block (cap @ 20min) in ms
   expectedBlocks: number;         // Block count
+  asert?: AsertInfo;             // eCash Explorer: ASERT (mainnet from block 987,840), absent on networks without it
 }
+
+/**
+ * eCash Explorer: ASERT in the difficulty adjustment. Before its first block: when it starts (the last 288-block
+ * window ends there, without a retarget of its own); from it (the next block's difficulty is ASERT's): its state
+ * (chain/retarget.ts asertState), where the upstream fields describe the next block (remainingBlocks 1,
+ * nextRetargetHeight the tip + 1, difficultyChange the next block's exact change)
+ */
+export type AsertInfo = retarget.AsertState | {
+  active: false;
+  activationHeight: number;
+  /** blocks until ASERT sets a block's difficulty (that block included) */
+  blocksLeft: number;
+  /** unix ms of ASERT's first block at the current pace */
+  estimatedDate: number;
+  halfLife: number;
+  spacing: number;
+};
 
 /**
  * Calculate the difficulty increase/decrease by using the `bits` integer contained in two
@@ -90,15 +109,16 @@ export function calcDifficultyAdjustment(
   network: string,
   latestBlockTimestamp: number,
   difficulty = 0,
+  net: Network = NETWORK,
 ): DifficultyAdjustment {
   // eCash Explorer: the period the next block is in (chain/retarget.ts): Bitcoin's 2016 blocks, or mainnet's 288 from
   // its fork block; `difficulty` (the tip's) gives the change the fork block's fixed difficulty makes
-  const EPOCH_BLOCK_LENGTH = blockHeight >= 0 ? retarget.nextRetarget(blockHeight) - retarget.periodStart(blockHeight) : 2016;
+  const EPOCH_BLOCK_LENGTH = blockHeight >= 0 ? retarget.nextRetarget(blockHeight, net) - retarget.periodStart(blockHeight, net) : 2016;
   const BLOCK_SECONDS_TARGET = 600; // Bitcoin mainnet
   const TESTNET_MAX_BLOCK_SECONDS = 1200; // Bitcoin testnet
 
   const diffSeconds = Math.max(0, nowSeconds - DATime);
-  const blocksInEpoch = (blockHeight >= 0) ? blockHeight - retarget.periodStart(blockHeight) : 0;
+  const blocksInEpoch = (blockHeight >= 0) ? blockHeight - retarget.periodStart(blockHeight, net) : 0;
   const progressPercent = (blockHeight >= 0) ? blocksInEpoch / EPOCH_BLOCK_LENGTH * 100 : 100;
   const remainingBlocks = EPOCH_BLOCK_LENGTH - blocksInEpoch;
   const nextRetargetHeight = (blockHeight >= 0) ? blockHeight + remainingBlocks : 0;
@@ -109,11 +129,12 @@ export function calcDifficultyAdjustment(
   let timeAvgSecs = blocksInEpoch ? diffSeconds / blocksInEpoch : BLOCK_SECONDS_TARGET;
   let adjustedTimeAvgSecs = timeAvgSecs;
 
-  // eCash Explorer: the fork block's reset, or mainnet's dampened retarget: eCash's rule at the pace so far
-  const ecashRule = blockHeight >= 0 && (retarget.forkDifficulty(nextRetargetHeight) !== null || EPOCH_BLOCK_LENGTH !== 2016);
+  // eCash Explorer: the fork block's reset, or mainnet's dampened retarget: eCash's rule at the pace so far (none at
+  // ASERT's first block, where the last window ends)
+  const ecashRule = blockHeight >= 0 && (retarget.forkDifficulty(nextRetargetHeight, net) !== null || EPOCH_BLOCK_LENGTH !== 2016);
   if (ecashRule) {
     const pace = actualTimespan / (blocksInEpoch + 1);
-    difficultyChange = (retarget.estimateFactor(nextRetargetHeight, pace, difficulty) - 1) * 100;
+    difficultyChange = (retarget.estimateFactor(nextRetargetHeight, pace, difficulty, net) - 1) * 100;
   } else if (quarterEpochTime && blocksInEpoch < 503) {
     // for the first 504 blocks of the epoch, calculate the expected avg block interval
     // from a sliding window over the last 504 blocks
@@ -154,7 +175,7 @@ export function calcDifficultyAdjustment(
   const remainingTime = remainingBlocks * adjustedTimeAvg;
   const estimatedRetargetDate = remainingTime + nowSeconds * 1000;
 
-  return {
+  const da: DifficultyAdjustment = {
     progressPercent,
     difficultyChange,
     estimatedRetargetDate,
@@ -167,6 +188,51 @@ export function calcDifficultyAdjustment(
     adjustedTimeAvg,
     timeOffset,
     expectedBlocks,
+  };
+  // eCash Explorer: ASERT to come: its first block, at this period's pace from the tip
+  const first = retarget.asertHeight(net);
+  if (first !== null && blockHeight >= 0 && blockHeight + 1 < first) {
+    const pace = blocksInEpoch > 0 ? diffSeconds / blocksInEpoch : BLOCK_SECONDS_TARGET;
+    da.asert = {
+      active: false, activationHeight: first, blocksLeft: first - blockHeight,
+      estimatedDate: Math.floor((nowSeconds + (first - blockHeight) * pace) * 1000),
+      halfLife: net.asert!.halfLife, spacing: BLOCK_SECONDS_TARGET,
+    };
+  }
+  return da;
+}
+
+/**
+ * eCash Explorer: the difficulty adjustment under ASERT (the next block's difficulty is ASERT's): the upstream fields
+ * for the next block (every block retargets), and ASERT's state. `parentBits`: the tip's parent's (for the tip's
+ * own change), `from`: a block up to 144 back (the recent pace).
+ */
+export function calcAsertAdjustment(
+  anchor: retarget.AsertAnchor,
+  tip: { height: number; time: number; bits: number },
+  parentBits: number | null,
+  from: { height: number; time: number; bits: number } | null,
+  nowSeconds: number,
+  net: Network = NETWORK,
+): DifficultyAdjustment {
+  const state = retarget.asertState(anchor, tip, from, net);
+  const pace = state.recent && state.recent.pace > 0 ? state.recent.pace : 600;
+  const timeAvg = Math.floor(pace * 1000);
+  const sinceTip = Math.max(0, nowSeconds - tip.time);
+  return {
+    progressPercent: Math.min(100, sinceTip / 600 * 100),
+    difficultyChange: state.nextChange,
+    estimatedRetargetDate: nowSeconds * 1000 + timeAvg,
+    remainingBlocks: 1,
+    remainingTime: timeAvg,
+    previousRetarget: parentBits ? retarget.bitsChange(parentBits, tip.bits) : 0,
+    previousTime: tip.time,
+    nextRetargetHeight: tip.height + 1,
+    timeAvg,
+    adjustedTimeAvg: timeAvg,
+    timeOffset: 0,
+    expectedBlocks: sinceTip / 600,
+    asert: state,
   };
 }
 
@@ -183,13 +249,23 @@ class DifficultyAdjustmentApi {
     const nowSeconds = Math.floor(new Date().getTime() / 1000);
     const quarterEpochBlockTime = blocks.getQuarterEpochBlockTime();
 
+    // eCash Explorer: ASERT sets the next block's difficulty: exactly, from its anchor (blocks.ts fetches it); until
+    // the anchor is read, the window rule's view of a one-block period (no change foreseen)
+    const asertBlocks = blocks.getAsertBlocks();
+    const sidechain = l2Role() === 'full' || nodeSidechain();
+    if (!sidechain && retarget.isAsert(blockHeight + 1) && asertBlocks.anchor && latestBlock.height === blockHeight) {
+      const parent = blocksCache.find(b => b.height === blockHeight - 1);
+      return calcAsertAdjustment(asertBlocks.anchor, { height: latestBlock.height, time: latestBlock.timestamp, bits: latestBlock.bits },
+        parent?.bits ?? null, asertBlocks.from, nowSeconds);
+    }
+
     const da = calcDifficultyAdjustment(
       DATime, quarterEpochBlockTime, nowSeconds, blockHeight, previousRetarget,
       config.MEMPOOL.NETWORK, latestBlock.timestamp, latestBlock.difficulty
     );
     // Chains Explorer: a sidechain has no difficulty (its blocks come with its BMM on eCash; the Core view gives
     // difficulty 1 throughout; Flush's are blocks of stake): the epoch's timing stays, no difficulty change is foreseen
-    return l2Role() === 'full' || nodeSidechain() ? { ...da, difficultyChange: 0, previousRetarget: 0 } : da;
+    return sidechain ? { ...da, difficultyChange: 0, previousRetarget: 0, asert: undefined } : da;
   }
 }
 

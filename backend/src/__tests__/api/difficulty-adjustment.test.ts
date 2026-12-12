@@ -1,8 +1,11 @@
 import {
+  calcAsertAdjustment,
   calcBitsDifference,
   calcDifficultyAdjustment,
   DifficultyAdjustment,
 } from '../../api/difficulty-adjustment';
+import { NETWORKS } from '../../chain/networks';
+import { asertNextBits, bitsToDifficulty } from '../../chain/retarget';
 
 describe('Mempool Difficulty Adjustment', () => {
   test('should calculate Difficulty Adjustments properly', () => {
@@ -164,3 +167,78 @@ describe('Mempool Difficulty Adjustment', () => {
     );
   });
 });
+
+// eCash mainnet: the dampened 288-block windows until block 987,840, then ASERT, a retarget every block
+describe('eCash difficulty adjustment around ASERT (block 987,840)', () => {
+  const main = NETWORKS.ecash;
+  const A = 987840;
+  const T0 = 1_800_000_000; // block 987,838's time
+  const BITS = 0x1901a6e1;
+  const anchor = { height: A - 1, bits: BITS, parentTime: T0 };
+
+  test('an earlier window: the dampened retarget as before, and ASERT ahead', () => {
+    // tip 987,400 in the window 987,264..987,551 at 500 s a block
+    const start = T0 - 576 * 600;
+    const da = calcDifficultyAdjustment(start, null, start + 136 * 500, 987400, 2, 'mainnet', start + 136 * 500, 1e15, main);
+    expect(da.nextRetargetHeight).toBe(987552);
+    expect(da.remainingBlocks).toBe(152);
+    // the pace so far: 136 x 500 s over 137 blocks (upstream's measure), dampened: (6 x old + measured) / 7
+    expect(da.difficultyChange).toBeCloseTo((7 / (6 + (136 * 500 / 137) / 600) - 1) * 100, 6);
+    expect(da.asert).toEqual({ active: false, activationHeight: A, blocksLeft: 440, estimatedDate: (start + 136 * 500 + 440 * 500) * 1000, halfLife: 172800, spacing: 600 });
+  });
+
+  test('the last window: it ends at ASERT\'s first block, which makes no dampened retarget', () => {
+    const start = T0 - 286 * 600; // block 987,552's time
+    const now = start + 148 * 400; // tip 987,700, blocks every 400 s: a dampened retarget would raise the difficulty
+    const da = calcDifficultyAdjustment(start, null, now, 987700, 1.5, 'mainnet', now, 1e15, main);
+    expect(da.nextRetargetHeight).toBe(A);
+    expect(da.remainingBlocks).toBe(140);
+    expect(da.difficultyChange).toBe(0);
+    expect(da.asert).toMatchObject({ active: false, activationHeight: A, blocksLeft: 140 });
+    expect((da.asert as any).estimatedDate).toBe((now + 140 * 400) * 1000);
+    // betanet: no ASERT
+    expect(calcDifficultyAdjustment(start, null, now, 987700, 1.5, 'mainnet', now, 1e15, NETWORKS.ecashbeta).asert).toBeUndefined();
+  });
+
+  test('tip 987,839 (the anchor): block 987,840\'s exact bits', () => {
+    const tip = { height: A - 1, time: T0 + 900, bits: BITS }; // 300 s late
+    const da = calcAsertAdjustment(anchor, tip, 0x1901b000, null, T0 + 1000, main);
+    const next = asertNextBits(anchor, tip, main);
+    expect(da.asert).toMatchObject({ active: true, activationHeight: A, anchorHeight: A - 1, nextHeight: A, nextBits: next, scheduleOffsetSeconds: 300 });
+    expect(next).not.toBe(BITS); // 300 s behind: a little easier
+    expect(da.difficultyChange).toBeCloseTo((bitsToDifficulty(next) / bitsToDifficulty(BITS) - 1) * 100, 10);
+    expect(da.difficultyChange).toBeCloseTo((Math.pow(2, -300 / 172800) - 1) * 100, 2);
+    expect(da.remainingBlocks).toBe(1);
+    expect(da.nextRetargetHeight).toBe(A);
+    expect(da.previousTime).toBe(T0 + 900);
+    expect(da.timeAvg).toBe(600000);
+  });
+
+  test('tip 987,840 and later: per block, the schedule, the recent pace', () => {
+    // 987,840 on time: block 987,841 keeps the anchor's bits
+    const t840 = { height: A, time: T0 + 1200, bits: asertNextBits(anchor, { height: A - 1, time: T0 + 600 }, main) };
+    const d0 = calcAsertAdjustment(anchor, t840, BITS, { height: A - 1, time: T0 + 600, bits: BITS }, T0 + 1300, main);
+    expect((d0.asert as any).nextBits).toBe(BITS);
+    expect(d0.difficultyChange).toBe(0);
+    expect((d0.asert as any).scheduleOffsetSeconds).toBe(0);
+    expect(d0.nextRetargetHeight).toBe(A + 1);
+    // 1,000 blocks on at 540 s a block: 1000 x 60 s = 16.7 h ahead, harder
+    const h = A + 1000;
+    const time = T0 + 600 + 1001 * 540;
+    const tip = { height: h, time, bits: asertNextBits(anchor, { height: h - 1, time: time - 540 }, main) };
+    const from = { height: h - 144, time: time - 144 * 540, bits: asertNextBits(anchor, { height: h - 145, time: time - 145 * 540 }, main) };
+    const da = calcAsertAdjustment(anchor, tip, asertNextBits(anchor, { height: h - 2, time: time - 1080 }, main), from, time + 60, main);
+    const s = da.asert as any;
+    expect(s.scheduleOffsetSeconds).toBe(-1001 * 60);
+    expect(s.nextBits).toBe(asertNextBits(anchor, tip, main));
+    expect(da.difficultyChange).toBeGreaterThan(0);
+    expect(da.previousRetarget).toBeGreaterThan(0);
+    expect(s.recent).toMatchObject({ blocks: 144, fromHeight: h - 144, pace: 540 });
+    expect(s.recent.change).toBeGreaterThan(0);
+    expect(s.projection.difficulty).toBeGreaterThan(s.nextDifficulty);
+    expect(da.timeAvg).toBe(540000);
+    expect(da.remainingBlocks).toBe(1);
+    expect(da.progressPercent).toBeCloseTo(10, 10);
+  });
+});
+

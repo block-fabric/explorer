@@ -576,6 +576,7 @@ export interface IDifficultyAdjustment {
   timeAvg: number;
   timeOffset: number;
   expectedBlocks: number;
+  asert?: any; // eCash Explorer: api/difficulty-adjustment.ts AsertInfo
 }
 
 export interface IndexedDifficultyAdjustment {

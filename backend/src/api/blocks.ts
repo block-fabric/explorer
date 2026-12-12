@@ -1,5 +1,5 @@
 import config from '../config';
-import { nodeSidechain } from '../chain/profile';
+import { l2Role, nodeSidechain } from '../chain/profile';
 import * as retarget from '../chain/retarget';
 import bitcoinApi, { bitcoinCoreApi } from './bitcoin/bitcoin-api-factory';
 import logger from '../logger';
@@ -51,6 +51,8 @@ class Blocks {
   private lastDifficultyAdjustmentTime = 0;
   private previousDifficultyRetarget = 0;
   private quarterEpochBlockTime: number | null = null;
+  private asertAnchor: (retarget.AsertAnchor & { hash: string }) | null = null;
+  private asertFrom: { height: number; time: number; bits: number } | null = null;
   private newBlockCallbacks: ((block: BlockExtended, txIds: string[], transactions: TransactionExtended[]) => void)[] = [];
   private classifyingBlocks: boolean = false;
   private updatingBlocksMissingBip54Tag: boolean = false;
@@ -1386,8 +1388,9 @@ class Blocks {
       const blockchainInfo = await bitcoinClient.getBlockchainInfo();
       this.updateTimerProgress(timer, 'got blockchain info for initial difficulty adjustment');
       if (blockchainInfo.blocks === blockchainInfo.headers) {
-        // eCash Explorer: the retarget period of the network at this height (chain/retarget.ts)
-        const heightDiff = blockHeightTip - retarget.periodStart(blockHeightTip);
+        // eCash Explorer: the retarget period of the network at this height, or under ASERT the last 144-block mark
+        // (chain/retarget.ts: lastRecordedAdjustment)
+        const heightDiff = blockHeightTip - retarget.lastRecordedAdjustment(blockHeightTip);
         const blockHash = await bitcoinApi.$getBlockHash(blockHeightTip - heightDiff);
         this.updateTimerProgress(timer, 'got block hash for initial difficulty adjustment');
         const block: IEsploraApi.Block = await bitcoinApi.$getBlock(blockHash);
@@ -1396,7 +1399,7 @@ class Blocks {
         this.currentBits = block.bits;
 
         if (blockHeightTip >= 2016) {
-          const previousPeriodBlockHash = await bitcoinApi.$getBlockHash(retarget.periodStart(blockHeightTip - heightDiff - 1));
+          const previousPeriodBlockHash = await bitcoinApi.$getBlockHash(retarget.lastRecordedAdjustment(blockHeightTip - heightDiff - 1));
           this.updateTimerProgress(timer, 'got previous block hash for initial difficulty adjustment');
           const previousPeriodBlock: IEsploraApi.Block = await bitcoinApi.$getBlock(previousPeriodBlockHash);
           this.updateTimerProgress(timer, 'got previous block for initial difficulty adjustment');
@@ -1498,7 +1501,9 @@ class Blocks {
         }
       }
 
-      if (retarget.isRetarget(block.height)) {
+      // eCash Explorer: the retargets; under ASERT (every block changes the difficulty) its first block and one every
+      // 144 blocks, with the change since the last one (chain/retarget.ts: isRecordedAdjustment)
+      if (retarget.isRecordedAdjustment(block.height)) {
         if (Common.indexingEnabled()) {
           let adjustment;
           if (['liquid', 'liquidtestnet'].includes(config.MEMPOOL.NETWORK)) {
@@ -1594,8 +1599,42 @@ class Blocks {
     }
   }
 
+  /**
+   * eCash Explorer: under ASERT (the next block's difficulty is its), the blocks its view needs: the anchor (the block
+   * before ASERT's first) with its parent's time, again when the anchor's hash changes (a reorganisation), and the
+   * block 144 back for the recent pace
+   */
+  private async updateAsertBlocks(): Promise<void> {
+    const first = retarget.asertHeight();
+    // (a sidechain's blocks have no difficulty of their own)
+    if (first === null || !retarget.isAsert(this.currentBlockHeight + 1) || l2Role() !== null || nodeSidechain()) {
+      this.asertAnchor = null;
+      this.asertFrom = null;
+      return;
+    }
+    try {
+      const anchorHash = await bitcoinApi.$getBlockHash(first - 1);
+      if (this.asertAnchor?.hash !== anchorHash) {
+        const anchor = await bitcoinApi.$getBlock(anchorHash);
+        const parent = await bitcoinApi.$getBlock(anchor.previousblockhash);
+        this.asertAnchor = { hash: anchorHash, height: anchor.height, bits: anchor.bits, parentTime: parent.timestamp };
+      }
+      const fromHeight = Math.max(first - 1, this.currentBlockHeight - retarget.ASERT_HORIZON_BLOCKS);
+      const from = fromHeight < this.currentBlockHeight ? await bitcoinApi.$getBlock(await bitcoinApi.$getBlockHash(fromHeight)) : null;
+      this.asertFrom = from ? { height: from.height, time: from.timestamp, bits: from.bits } : null;
+    } catch (e) {
+      logger.warn('failed to update the ASERT anchor: ' + (e instanceof Error ? e.message : e));
+    }
+  }
+
+  /** eCash Explorer: ASERT's anchor and the block 144 back (updateAsertBlocks), null before ASERT */
+  public getAsertBlocks(): { anchor: retarget.AsertAnchor | null; from: { height: number; time: number; bits: number } | null } {
+    return { anchor: this.asertAnchor, from: this.asertFrom };
+  }
+
   /** @asyncUnsafe */
   private async updateQuarterEpochBlockTime(): Promise<void> {
+    await this.updateAsertBlocks();
     if (this.currentBlockHeight >= 503) {
       try {
         const quarterEpochBlockHash = await bitcoinApi.$getBlockHash(this.currentBlockHeight - 503);

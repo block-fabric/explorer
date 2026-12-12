@@ -15,6 +15,7 @@ import bitcoinApi from '../bitcoin/bitcoin-api-factory';
 import { IEsploraApi } from '../bitcoin/esplora-api.interface';
 import database from '../../database';
 import MiningStatsCache from './mining-stats-cache';
+import * as retarget from '../../chain/retarget';
 
 interface DifficultyBlock {
   timestamp: number,
@@ -605,8 +606,9 @@ class Mining {
         continue;
       }
 
-      // difficulty has changed between two consecutive blocks!
-      if (block.bits !== currentBits) {
+      // difficulty has changed between two consecutive blocks! (eCash Explorer: under ASERT every block changes it, so
+      // its first block and one every 144 blocks, with the change since the last: chain/retarget.ts)
+      if (retarget.isAsert(block.height) ? retarget.isRecordedAdjustment(block.height) : block.bits !== currentBits) {
         // skip if already indexed
         if (indexedHeights[block.height] !== true) {
           let adjustment = block.difficulty / currentDifficulty;
