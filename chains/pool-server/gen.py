@@ -115,7 +115,8 @@ EXPLORERS = [
         'id': 'mainnet-flush', 'path': 'flush', 'kind': 'flush', 'profile': 'flush', 'network': 'ecash',
         'enabled': True, 'api_port': 18960, 'rpc_host': '127.0.0.1', 'rpc_port': 8254, 'secret': 'mainnet-flush',
         'public_api': f'http://{SIDECHAIN_HOST}:8256', 'public_api_host': 'flush.markets',
-        'indexing_blocks': 140000, 'weight': 4000000, 'mem': '512m', 'heap_mb': 384,
+        'indexing_blocks': 140000, 'weight': 4000000, 'mem': '1536m', 'heap_mb': 1152,
+        # 512m / 384 MB of heap ran out of memory every 1-2 hours (15 kills in 48 h to 2026-12-08)
     },
     # FreeBank (kind freebank, slot 130): upstream mempool on the FreeBank node's Core RPC (freebankd, a Core 0.16 base,
     # -txindex). freebankd has no rpcwhitelist: on the lab node a method filter in front of it (port 38130, firewalled to
