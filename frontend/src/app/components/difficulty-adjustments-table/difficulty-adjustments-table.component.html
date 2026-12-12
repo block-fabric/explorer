@@ -12,6 +12,7 @@
       <tr *ngFor="let diffChange of data">
         <td class="">
           <a [routerLink]="['/block' | relativeUrl, diffChange.height]">{{ diffChange.height }}</a>
+          <small *ngIf="diffChange.asert" class="asert-row" [title]="diffChange.asert === 'start' ? 'ASERT\'s first block' : 'ASERT: the change over the last 144 blocks'">{{ diffChange.asert === 'start' ? 'ASERT' : '144 blocks' }}</small>
         </td>
         <td class="date text-start">
           <app-time kind="since" [time]="diffChange.timestamp" [fastRender]="true" [precision]="1" [showTooltip]="true"></app-time>
@@ -21,6 +22,9 @@
           {{ diffChange.change >= 0 ? '+' : '' }}{{ diffChange.change | amountShortener: 2 }}%
         </td>
       </tr>
+    </tbody>
+    <tbody *ngIf="asertNote && !isLoading">
+      <tr><td colspan="4" class="asert-note">ASERT adjusts the difficulty every block: from its first block, a row every 144 blocks (about a day) with the change over them.</td></tr>
     </tbody>
     <tbody *ngIf="isLoading">
       <tr *ngFor="let item of [1,2,3,4,5,6]">

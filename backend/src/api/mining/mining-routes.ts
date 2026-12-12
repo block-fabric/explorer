@@ -11,6 +11,17 @@ import PricesRepository from '../../repositories/PricesRepository';
 import AccelerationRepository from '../../repositories/AccelerationRepository';
 import accelerationApi from '../services/acceleration';
 import { handleError } from '../../utils/api';
+import { asertHeight } from '../../chain/retarget';
+
+/** eCash Explorer: ASERT's first block's height and time, when it is in the recorded adjustments (the routes run unbound) */
+async function asertStart(): Promise<{ height: number; time: number } | null> {
+  const height = asertHeight();
+  if (height === null) {
+    return null;
+  }
+  const at = await DifficultyAdjustmentsRepository.$getAdjustmentAt(height);
+  return at ? { height, time: at.time } : null;
+}
 
 class MiningRoutes {
   public initRoutes(app: Application) {
@@ -203,6 +214,9 @@ class MiningRoutes {
         difficulty: difficulty,
         currentHashrate: currentHashrate,
         currentDifficulty: currentDifficulty,
+        // eCash Explorer: ASERT's first block, when recorded: before it the points are the 288-block retargets, from
+        // it one every 144 blocks (chain/retarget.ts isRecordedAdjustment)
+        asert: await asertStart(),
       });
     } catch (e) {
       handleError(req, res, 500, 'Failed to get historical hashrate');

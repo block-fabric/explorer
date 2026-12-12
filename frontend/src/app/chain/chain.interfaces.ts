@@ -1,4 +1,5 @@
 // The chain profiles' API (backend/src/chain/drivechain.ts, drivechain.routes.ts, mining.ts). Amounts are in sats.
+import { AsertState } from '@interfaces/node-api.interface';
 
 export interface VoteEntry {
   slot: number;
@@ -221,17 +222,25 @@ export interface CockpitLive {
 
 /**
  * Where the chain is in its retarget period (GET drivechain/mining: retarget): Bitcoin's 2016 blocks up to the
- * network's fork block, which resets the difficulty; from there mainnet's dampened 288-block retarget
+ * network's fork block, which resets the difficulty; from there mainnet's dampened 288-block retarget, until block
+ * 987,840, from which ASERT sets every block's difficulty ('asert': one-block periods, `asert` its exact view)
  */
 export interface RetargetState {
   periodStart: number;
   nextRetarget: number;
   /** blocks in this period */
   interval?: number;
-  /** the next retarget's rule: Bitcoin's, the fork block's reset, or eCash's dampened one */
-  rule?: 'bitcoin' | 'fork' | 'dampened';
+  /**
+   * the next retarget's rule: Bitcoin's, the fork block's reset, eCash's dampened one, the last window before ASERT
+   * (no retarget at its end: ASERT starts there from the current difficulty), or ASERT (every block)
+   */
+  rule?: 'bitcoin' | 'fork' | 'dampened' | 'asert-start' | 'asert';
   /** the network's fork block (null: none) */
   forkHeight?: number | null;
+  /** ASERT's first block (null: none on this network) */
+  asertHeight?: number | null;
+  /** under ASERT, with its anchor indexed: its view after the tip */
+  asert?: AsertState | null;
   /** the period length from the next retarget on */
   nextInterval?: number;
   blocksLeft: number;

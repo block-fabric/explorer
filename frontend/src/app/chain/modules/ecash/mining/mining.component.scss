@@ -51,3 +51,6 @@ h5 small { color: var(--cx-ink-3); font-size: 0.75rem; font-weight: normal; marg
 
 // the shared look (last, so it wins)
 @import '../../../components/chain-ui';
+
+/* ASERT: the difficulty set every block */
+.asert-tag { font-size: 0.65rem; letter-spacing: 0.04em; padding: 0 5px; border-radius: 4px; border: 1px solid #f5b83d88; color: #f5b83d; margin-left: 4px; vertical-align: middle; }

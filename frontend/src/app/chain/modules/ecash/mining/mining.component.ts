@@ -16,7 +16,8 @@ const PALETTE = [PROFILE.color, '#5aa6ff', '#ff8a3d', '#f26b9c', '#a585ff', '#2b
 
 /**
  * eCash mining (/mining): pools by coinbase tag with DATUM pools split into their miners, hashrate and difficulty,
- * the retarget (Bitcoin's 2016 blocks, the fork's reset, mainnet's dampened 288) and the estimated next difficulty,
+ * the retarget (Bitcoin's 2016 blocks, the fork's reset, mainnet's dampened 288, then from block 987,840 ASERT, every
+ * block: the charts mark where the window crosses it) and the estimated (under ASERT, exact) next difficulty,
  * block times, halving epochs
  * (GET /api/v1/drivechain/mining).
  */
@@ -133,6 +134,13 @@ export class ChainMiningComponent implements OnInit, OnDestroy {
   /** The difficulty rule in force, in words (chain/retarget.ts on the backend) */
   algorithm(r: RetargetState | null): string {
     const dampened = 'eCash\'s: every 288 blocks, towards 10 min per block, dampened: the new target is (6 × the old one + the measured one) / 7, from about −30% to +12% each time';
+    const asert = 'ASERT (aserti3-2d, Bitcoin Cash\'s): every block, towards 10 min per block; 48 hours behind schedule halve the difficulty, 48 hours ahead double it';
+    if (r?.rule === 'asert') {
+      return asert + ` (from block ${(r.asertHeight ?? 0).toLocaleString()})`;
+    }
+    if (r?.rule === 'asert-start') {
+      return `${dampened}, until block ${r.nextRetarget.toLocaleString()}; then ${asert}`;
+    }
     if (r?.rule === 'dampened') {
       return dampened;
     }
@@ -141,6 +149,27 @@ export class ChainMiningComponent implements OnInit, OnDestroy {
         + (r.nextInterval && r.nextInterval !== 2016 ? `; then ${dampened.charAt(0).toLowerCase()}${dampened.slice(1)}` : '; then Bitcoin\'s');
     }
     return 'Bitcoin\'s: every 2016 blocks, towards 10 min per block, at most 4× either way';
+  }
+
+  /** The chain against ASERT's schedule, in words */
+  schedule(seconds: number): string {
+    const h = Math.abs(seconds) / 3600;
+    if (h < 0.05) {
+      return 'on schedule';
+    }
+    return `${h >= 10 ? h.toFixed(0) : h.toFixed(1)} h ${seconds > 0 ? 'behind' : 'ahead of'} schedule`;
+  }
+
+  /** Compact bits as the node writes them */
+  hex(bits: number): string { return (bits >>> 0).toString(16).padStart(8, '0'); }
+
+  /** A signed percentage from a fraction or a percent */
+  signed(x: number | null | undefined, percent = false, d = 1): string {
+    if (x === null || x === undefined || !isFinite(x)) {
+      return '–';
+    }
+    const v = percent ? x : x * 100;
+    return (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(d) + '%';
   }
 
   secs(s: number): string {
@@ -262,6 +291,10 @@ export class ChainMiningComponent implements OnInit, OnDestroy {
     const xAxis = { type: 'category', data: x, ...this.axis(), axisLabel: { color: '#ffffff99', fontSize: 10, hideOverlap: true } };
     const yv = (name: string, extra: any = {}) => ({ type: 'value', name, nameTextStyle: { color: '#ffffff88', fontSize: 10 }, ...this.axis(), ...extra });
     const tags = [...d.topTags, ...(s.some(b => b.pools.Other) ? ['Other'] : [])];
+    // ASERT's first block (from it the difficulty moves every block), marked where the window crosses it
+    const A: number | null = d.asert?.height ?? null;
+    const crossing = A !== null ? s.findIndex(b => b.from <= A && b.to >= A) : -1;
+    const asertMark = crossing > 0 || (crossing === 0 && s[0].from < A) ? x[crossing] : null;
 
     this.charts.dominance = {
       animation: false, backgroundColor: 'transparent', grid: { left: 44, right: 12, top: 22, bottom: 28 },
@@ -283,8 +316,13 @@ export class ChainMiningComponent implements OnInit, OnDestroy {
       series: [
         { name: 'Hashrate', type: 'line', smooth: true, symbol: 'none', lineStyle: { width: 2, color: PROFILE.color }, itemStyle: { color: PROFILE.color }, areaStyle: { opacity: 0.12, color: PROFILE.color },
           data: s.map(b => b.hashrate), tooltip: { valueFormatter: (v: number) => this.hashrate(v) } },
+        // the 288-block windows step; under ASERT the difficulty moves every block (a line), joined at its first block
         { name: 'Difficulty', type: 'line', yAxisIndex: 1, step: 'end', symbol: 'none', lineStyle: { width: 2, color: '#5aa6ff' }, itemStyle: { color: '#5aa6ff' },
-          data: s.map(b => b.difficulty), tooltip: { valueFormatter: (v: number) => this.diff(v) } },
+          data: s.map(b => A === null || b.to < A ? b.difficulty : null), tooltip: { valueFormatter: (v: number) => this.diff(v) },
+          markLine: asertMark ? { symbol: 'none', silent: true, lineStyle: { color: '#f5b83d', type: 'dashed' }, label: { color: '#f5b83d', fontSize: 10, formatter: 'ASERT' },
+            data: [{ xAxis: asertMark }] } : undefined },
+        ...(A !== null && s.some(b => b.to >= A) ? [{ name: 'Difficulty (ASERT)', type: 'line', yAxisIndex: 1, symbol: 'none', lineStyle: { width: 2, color: '#5aa6ff' }, itemStyle: { color: '#5aa6ff' },
+          data: s.map((b, i) => b.to >= A || (s[i + 1] && s[i + 1].to >= A) ? b.difficulty : null), tooltip: { valueFormatter: (v: number) => this.diff(v) } }] : []),
       ],
     };
 
@@ -297,7 +335,9 @@ export class ChainMiningComponent implements OnInit, OnDestroy {
       xAxis: { type: 'value', min: 'dataMin', max: 'dataMax', ...this.axis() },
       yAxis: { type: 'log', ...this.axis(), axisLabel: { color: '#ffffff99', fontSize: 10, formatter: (v: number) => this.diff(v) } },
       series: [
-        { name: 'difficulty', type: 'scatter', symbolSize: 3, itemStyle: { color: '#5aa6ff' }, data: pts.filter(p => !p[2]).map(p => [p[0], p[1]]) },
+        { name: 'difficulty', type: 'scatter', symbolSize: 3, itemStyle: { color: '#5aa6ff' }, data: pts.filter(p => !p[2]).map(p => [p[0], p[1]]),
+          markLine: A !== null && pts.length && pts[0][0] < A && pts[pts.length - 1][0] >= A ? { symbol: 'none', silent: true,
+            lineStyle: { color: '#f5b83d', type: 'dashed' }, label: { color: '#f5b83d', fontSize: 10, formatter: 'ASERT' }, data: [{ xAxis: A }] } : undefined },
         { name: 'min-difficulty (testnet rule)', type: 'scatter', symbolSize: 5, itemStyle: { color: '#ff8a3d' }, data: pts.filter(p => p[2]).map(p => [p[0], p[1]]) },
       ],
     };

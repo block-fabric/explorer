@@ -165,11 +165,24 @@
       <header><span class="tag">DIFFICULTY</span> eCash's difficulty and hashrate, the last {{ window | number }} blocks</header>
       @if (mining?.retarget; as r) {
         <div class="big">
-          <div><label>Difficulty</label><b>{{ big(mining.totals.difficulty) }}</b></div>
-          <div title="the change the next retarget would make at this period's pace"><label>Next retarget</label>
-            <b [class.up]="r.change > 0" [class.down]="r.change < 0">{{ (r.change > 0 ? '+' : '') + (r.change * 100).toFixed(1) }}%</b><small>in {{ r.blocksLeft }} blocks, ~{{ until(r.eta) }}</small></div>
-          <div [title]="'eCash retargets every ' + r.interval + ' blocks (' + r.rule + ')'"><label>Period</label><b>{{ pct(r.progress) }}</b><small>{{ r.interval }} blocks, {{ r.rule }}</small></div>
-          <div><label>This period</label><b>{{ secs(r.avgBlockTime) }}</b><small>a block on average</small></div>
+          <div><label>Difficulty</label><b>{{ big(mining.totals.difficulty) }}</b>@if (mining.totals.difficultyChange !== null && mining.totals.difficultyChange !== undefined) {<small [class.up]="mining.totals.difficultyChange > 0" [class.down]="mining.totals.difficultyChange < 0">{{ (mining.totals.difficultyChange > 0 ? '+' : '') + (mining.totals.difficultyChange * 100).toFixed(1) }}% over the window</small>}</div>
+          @if (r.rule === 'asert') {
+            <div title="ASERT sets every block's difficulty; the next one's is exact"><label>Next block</label>
+              @if (r.change !== null) {<b [class.up]="r.change > 0" [class.down]="r.change < 0">{{ (r.change > 0 ? '+' : '') + (r.change * 100).toFixed(2) }}%</b>} @else {<b>–</b>}<small>ASERT, every block</small></div>
+            <div title="the tip against ASERT's schedule of 10 minutes a block (48 h behind halve the difficulty)"><label>Schedule</label>
+              <b>{{ r.asert ? schedule(r.asert.scheduleOffsetSeconds) : '–' }}</b><small>{{ r.asert?.recent ? (r.asert.recent.change > 0 ? '+' : '') + r.asert.recent.change.toFixed(1) + '% over ' + r.asert.recent.blocks + ' blocks' : 'ASERT' }}</small></div>
+            <div><label>Recent pace</label><b>{{ secs(r.avgBlockTime) }}</b><small>a block, last {{ r.asert?.recent?.blocks ?? 144 }}</small></div>
+          } @else if (r.rule === 'asert-start') {
+            <div title="the last 288-block period ends where ASERT starts: no retarget there"><label>ASERT starts</label>
+              <b>{{ r.blocksLeft | number }}</b><small>blocks, at {{ r.nextRetarget | number }}, ~{{ until(r.eta) }}</small></div>
+            <div title="the last 288-block period before ASERT"><label>Period</label><b>{{ pct(r.progress) }}</b><small>the last of 288 blocks</small></div>
+            <div><label>This period</label><b>{{ secs(r.avgBlockTime) }}</b><small>a block on average</small></div>
+          } @else {
+            <div title="the change the next retarget would make at this period's pace"><label>Next retarget</label>
+              <b [class.up]="r.change > 0" [class.down]="r.change < 0">{{ (r.change > 0 ? '+' : '') + (r.change * 100).toFixed(1) }}%</b><small>in {{ r.blocksLeft }} blocks, ~{{ until(r.eta) }}</small></div>
+            <div [title]="'eCash retargets every ' + r.interval + ' blocks (' + r.rule + ')'"><label>Period</label><b>{{ pct(r.progress) }}</b><small>{{ r.interval }} blocks, {{ r.rule }}</small></div>
+            <div><label>This period</label><b>{{ secs(r.avgBlockTime) }}</b><small>a block on average</small></div>
+          }
           @if (mining.halving; as h) {<div><label>Halving</label><b>{{ h.blocksLeft | number }}</b><small>blocks, ~{{ until(h.eta) }}</small></div>}
         </div>
       }

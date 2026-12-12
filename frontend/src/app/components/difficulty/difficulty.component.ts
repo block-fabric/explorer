@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, ChangeDetectorRef, Component, HostListener, El
 import { combineLatest, Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { StateService } from '@app/services/state.service';
+import { AsertInfo } from '@interfaces/node-api.interface';
 
 interface EpochProgress {
   base: string;
@@ -20,6 +21,9 @@ interface EpochProgress {
   timeUntilHalving: number;
   timeAvg: number;
   adjustedTimeAvg: number;
+  /** eCash Explorer: ASERT (api/difficulty-adjustment.ts), and the chain against its schedule in words */
+  asert?: AsertInfo;
+  asertSchedule?: string;
 }
 
 type BlockStatus = 'mined' | 'behind' | 'ahead' | 'next' | 'remaining';
@@ -167,6 +171,8 @@ export class DifficultyComponent implements OnInit {
           timeUntilHalving,
           timeAvg: da.timeAvg,
           adjustedTimeAvg: da.adjustedTimeAvg,
+          asert: da.asert,
+          asertSchedule: da.asert?.active ? scheduleText(da.asert.scheduleOffsetSeconds) : undefined,
         };
         return data;
       })
@@ -235,6 +241,12 @@ export class DifficultyComponent implements OnInit {
   onBlur(): void {
     this.hoverSection = null;
   }
+}
+
+/** eCash Explorer: the chain against ASERT's schedule, in words */
+export function scheduleText(seconds: number): string {
+  const h = Math.abs(seconds) / 3600;
+  return h < 0.05 ? 'on schedule' : `${h.toFixed(1)} h ${seconds > 0 ? 'behind' : 'ahead of'} schedule`;
 }
 
 function getNextBlockSubsidy(height: number): number {

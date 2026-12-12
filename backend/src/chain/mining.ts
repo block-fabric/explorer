@@ -2,7 +2,7 @@ import drivechain, { DrivechainBlock } from './drivechain';
 import { BLOCK_SPACING, HALVING_INTERVAL, NETWORK, RETARGET_INTERVAL } from './networks';
 import { normalizeTag } from './pools';
 import {
-  ASERT_HORIZON_BLOCKS, AsertAnchor, asertHeight, asertState, estimateFactor, forkDifficulty, interval, isAsert, nextRetarget,
+  ASERT_HORIZON_BLOCKS, AsertAnchor, asertHeight, asertState, estimateFactor, forkDifficulty, interval, isAsert, isRetarget, nextRetarget,
   periodStart,
 } from './retarget';
 
@@ -182,8 +182,16 @@ export function miningStats(window: number, retarget: RetargetParams): any {
     });
   }
 
-  // --- difficulty per block (the newest 1500)
-  const difficulty = blocks.slice(-1500).map(b => [b.height, b.miner!.difficulty, b.miner!.minDifficulty ? 1 : 0]);
+  // --- difficulty per block: every block of the window up to 1500, else every k-th (and the newest), always with
+  // ASERT's first block (where the 288-block windows end) and, before it, each retarget's first block
+  const k = Math.max(1, Math.ceil(n / 1500));
+  const activation = asertHeight();
+  const difficulty = blocks.filter((b, i) => k === 1 || i % k === 0 || i === n - 1 || b.height === activation
+    || (!isAsert(b.height) && isRetarget(b.height)))
+    .map(b => [b.height, b.miner!.difficulty, b.miner!.minDifficulty ? 1 : 0]);
+  // the difficulty's change over the window: its first regular block to its last
+  const firstRegular = blocks.find(b => !b.miner!.minDifficulty);
+  const lastRegular = regular(blocks);
 
   // --- halving epochs
   const epoch = Math.floor(tip / HALVING_INTERVAL);
@@ -198,8 +206,11 @@ export function miningStats(window: number, retarget: RetargetParams): any {
       minDifficultyBlocks: minDiffBlocks, emptyBlocks, fees, reward,
       difficulty: last?.miner?.difficulty ?? null, minDifficultyTip: last?.miner?.minDifficulty ?? false,
       // the last block at the regular difficulty (not a test network's min-difficulty block)
-      regularDifficulty: regular(blocks),
+      regularDifficulty: lastRegular,
+      difficultyChange: firstRegular && lastRegular ? lastRegular / firstRegular.miner!.difficulty - 1 : null,
     },
+    // ASERT's first block (null: none on this network), whether the window crosses into it, its share of the window
+    asert: activation === null ? null : { height: activation, inWindow: n > 0 && last.height >= activation, crosses: n > 0 && blocks[0].height < activation && last.height >= activation },
     pools: poolList,
     topTags,
     series,

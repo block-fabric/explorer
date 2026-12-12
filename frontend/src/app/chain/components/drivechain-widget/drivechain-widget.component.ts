@@ -62,6 +62,12 @@ export class DrivechainWidgetComponent implements OnInit {
     return slotMarkId(slot, name);
   }
 
+  /** The chain against ASERT's schedule, in words */
+  scheduleText(seconds: number): string {
+    const h = Math.abs(seconds) / 3600;
+    return h < 0.05 ? 'on schedule' : `${h.toFixed(1)} h ${seconds > 0 ? 'behind' : 'ahead of'} schedule`;
+  }
+
   pct(x: number, d = 1): string {
     return ((x || 0) * 100).toFixed(d) + '%';
   }

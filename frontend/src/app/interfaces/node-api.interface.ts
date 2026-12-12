@@ -77,6 +77,45 @@ export interface DifficultyAdjustment {
   adjustedTimeAvg: number;
   timeOffset: number;
   expectedBlocks: number;
+  /** eCash Explorer: ASERT (mainnet from block 987,840; backend api/difficulty-adjustment.ts), absent without it */
+  asert?: AsertInfo;
+}
+
+/** eCash Explorer: before ASERT's first block, when it starts; from it, its state (chain/retarget.ts asertState) */
+export type AsertInfo = {
+  active: false;
+  activationHeight: number;
+  blocksLeft: number;
+  /** unix ms, at the current pace */
+  estimatedDate: number;
+  halfLife: number;
+  spacing: number;
+} | AsertState;
+
+export interface AsertState {
+  active: true;
+  activationHeight: number;
+  anchorHeight: number;
+  anchorBits: number;
+  anchorParentTime: number;
+  halfLife: number;
+  spacing: number;
+  tipHeight: number;
+  tipBits: number;
+  tipDifficulty: number;
+  nextHeight: number;
+  nextBits: number;
+  nextDifficulty: number;
+  /** percent */
+  nextChange: number;
+  /** positive: the chain is behind ASERT's schedule (easier) */
+  scheduleOffsetSeconds: number;
+  scheduleOffsetHours: number;
+  /** percent per hour more behind; per half-life (-50) */
+  changePerHour: number;
+  changePerHalfLife: number;
+  recent: { blocks: number; fromHeight: number; seconds: number; pace: number; change: number } | null;
+  projection: { blocks: number; pace: number; height: number; bits: number; difficulty: number; change: number } | null;
 }
 
 export interface AddressInformation {

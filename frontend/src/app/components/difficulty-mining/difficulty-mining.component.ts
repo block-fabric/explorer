@@ -2,6 +2,8 @@ import { ChangeDetectionStrategy, Component, Input, OnInit } from '@angular/core
 import { combineLatest, Observable } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { StateService } from '@app/services/state.service';
+import { AsertInfo } from '@interfaces/node-api.interface';
+import { scheduleText } from '@components/difficulty/difficulty.component';
 
 interface EpochProgress {
   base: string;
@@ -17,6 +19,8 @@ interface EpochProgress {
   timeUntilHalving: number;
   timeAvg: number;
   adjustedTimeAvg: number;
+  asert?: AsertInfo;
+  asertSchedule?: string;
 }
 
 @Component({
@@ -88,6 +92,8 @@ export class DifficultyMiningComponent implements OnInit {
           timeUntilHalving: this.timeUntilHalving,
           timeAvg: da.timeAvg,
           adjustedTimeAvg: da.adjustedTimeAvg,
+          asert: da.asert, // eCash Explorer: ASERT, every block from its first
+          asertSchedule: da.asert?.active ? scheduleText(da.asert.scheduleOffsetSeconds) : undefined,
         };
         return data;
       })

@@ -1,6 +1,6 @@
 import { Component, Inject, LOCALE_ID, OnInit } from '@angular/core';
-import { Observable } from 'rxjs';
-import { map } from 'rxjs/operators';
+import { combineLatest, Observable } from 'rxjs';
+import { map, startWith } from 'rxjs/operators';
 import { ApiService } from '@app/services/api.service';
 import { formatNumber } from '@angular/common';
 import { AmountShortenerPipe } from '@app/shared/pipes/amount-shortener.pipe';
@@ -23,6 +23,7 @@ import { StateService } from '@app/services/state.service';
 export class DifficultyAdjustmentsTable implements OnInit {
   hashrateObservable$: Observable<any>;
   isLoading = true;
+  asertNote = false;
   formatNumber = formatNumber;
 
   constructor(
@@ -39,20 +40,28 @@ export class DifficultyAdjustmentsTable implements OnInit {
       decimals = 5;
     }
 
-    this.hashrateObservable$ = this.apiService.getDifficultyAdjustments$('3m')
+    // eCash Explorer: from ASERT's first block (the difficulty moves every block) the rows are one every 144 blocks,
+    // each with the change over those blocks; the first is ASERT's start
+    this.hashrateObservable$ = combineLatest([
+      this.apiService.getDifficultyAdjustments$('3m'),
+      this.stateService.difficultyAdjustment$.pipe(map(da => da?.asert?.activationHeight ?? null), startWith(null as number | null)),
+    ])
       .pipe(
-        map((response) => {
+        map(([response, asertHeight]) => {
           const data = response.body;
           const tableData = [];
           for (const adjustment of data) {
+            const height = adjustment[1];
             tableData.push({
-              height: adjustment[1],
+              height,
               timestamp: adjustment[0],
               change: (adjustment[3] - 1) * 100,
-              difficultyShorten: this.amountShortenerPipe.transform(adjustment[2], decimals)
+              difficultyShorten: this.amountShortenerPipe.transform(adjustment[2], decimals),
+              asert: asertHeight !== null && height >= asertHeight ? (height === asertHeight ? 'start' : '144') : null,
             });
           }
           this.isLoading = false;
+          this.asertNote = tableData.slice(0, 6).some(r => r.asert);
           return tableData.slice(0, 6);
         }),
       );

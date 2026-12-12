@@ -713,6 +713,7 @@ export class ChainConsoleComponent implements OnInit, OnDestroy {
       return null;
     }
     const hash = (m.series ?? []).map((b: any) => [Math.round((b.from + b.to) / 2), b.hashrate]);
+    const A: number | null = m.asert?.height ?? null;
     return {
       animation: false, grid: { left: 52, right: 56, top: 24, bottom: 24 },
       legend: { top: 0, right: 0, textStyle: { color: '#ffffffaa', fontSize: 10 }, itemWidth: 10, itemHeight: 6 },
@@ -724,11 +725,20 @@ export class ChainConsoleComponent implements OnInit, OnDestroy {
       ],
       series: [
         { name: 'Difficulty', type: 'line', step: 'end', showSymbol: false, data: diff, lineStyle: { width: 1.5, color: '#5aa6ff' }, itemStyle: { color: '#5aa6ff' },
-          tooltip: { valueFormatter: (v: number) => this.big(v) } },
+          tooltip: { valueFormatter: (v: number) => this.big(v) },
+          // ASERT's first block, where the window crosses it: the 288-block steps before, a move every block after
+          markLine: A !== null && diff[0][0] < A && diff[diff.length - 1][0] >= A ? { symbol: 'none', silent: true,
+            lineStyle: { color: '#f5b83d', type: 'dashed' }, label: { color: '#f5b83d', fontSize: 10, formatter: 'ASERT' }, data: [{ xAxis: A }] } : undefined },
         { name: 'Hashrate', type: 'line', yAxisIndex: 1, showSymbol: false, smooth: 0.3, data: hash, lineStyle: { width: 1.5, color: '#f5a623' }, itemStyle: { color: '#f5a623' },
           areaStyle: { color: '#f5a62314' }, tooltip: { valueFormatter: (v: number) => this.hash(v) } },
       ],
     };
+  }
+
+  /** The chain against ASERT's schedule, short */
+  schedule(seconds: number): string {
+    const h = Math.abs(seconds) / 3600;
+    return h < 0.05 ? 'on schedule' : `${h.toFixed(1)} h ${seconds > 0 ? 'behind' : 'ahead'}`;
   }
 
   /** how long blocks took over the window */

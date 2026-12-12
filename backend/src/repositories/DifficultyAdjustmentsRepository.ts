@@ -88,6 +88,17 @@ class DifficultyAdjustmentsRepository {
     }
   }
 
+  /** eCash Explorer: the adjustment recorded at `height`, if any */
+  public async $getAdjustmentAt(height: number): Promise<IndexedDifficultyAdjustment | null> {
+    try {
+      const [rows]: any[] = await DB.query(`SELECT UNIX_TIMESTAMP(time) as time, height, difficulty, adjustment FROM difficulty_adjustments WHERE height = ?`, [height]);
+      return rows[0] ?? null;
+    } catch (e: any) {
+      logger.err(`Cannot get the difficulty adjustment at ${height}. Reason: ${e instanceof Error ? e.message : e}`, logger.tags.mining);
+      return null;
+    }
+  }
+
   public async $getAdjustmentsHeights(): Promise<number[]> {
     try {
       const [rows]: any[] = await DB.query(`SELECT height FROM difficulty_adjustments`);

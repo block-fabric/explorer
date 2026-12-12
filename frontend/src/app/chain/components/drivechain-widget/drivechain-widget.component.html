@@ -99,9 +99,9 @@
           <div class="big"><div class="big-value">{{ diff(m.totals.regularDifficulty ?? m.totals.difficulty) }}</div><div class="big-label">difficulty</div></div>
           <div class="big" *ngIf="m.totals.avgBlockTime" [title]="'median ' + duration(m.totals.medianBlockTime)">
             <div class="big-value">{{ duration(m.totals.avgBlockTime) }}</div><div class="big-label">avg block time</div></div>
-          <div class="big" *ngIf="m.retarget?.change !== null && m.retarget?.change !== undefined">
-            <div class="big-value" [class.pos]="m.retarget.change > 0" [class.neg]="m.retarget.change < 0">{{ m.retarget.change > 0 ? '+' : '' }}{{ m.retarget.change * 100 | number:'1.1-1' }}%</div>
-            <div class="big-label">estimated at the retarget</div></div>
+          <div class="big" *ngIf="m.retarget?.change !== null && m.retarget?.change !== undefined && m.retarget?.rule !== 'asert-start'">
+            <div class="big-value" [class.pos]="m.retarget.change > 0" [class.neg]="m.retarget.change < 0">{{ m.retarget.change > 0 ? '+' : '' }}{{ m.retarget.change * 100 | number:(m.retarget.rule === 'asert' ? '1.2-2' : '1.1-1') }}%</div>
+            <div class="big-label">{{ m.retarget.rule === 'asert' ? 'next block (ASERT)' : 'estimated at the retarget' }}</div></div>
         </div>
         <div class="list">
           <div class="li" *ngFor="let p of m.pools.slice(0, 5)">
@@ -112,8 +112,12 @@
           </div>
         </div>
         <ng-container *ngIf="m.retarget as r">
-          <div class="b-lbl mt-2"><span>retarget: {{ r.blocksLeft | number }} blocks to {{ r.nextRetarget | number }} · ~{{ r.eta * 1000 | date:'MMM d, HH:mm' }}</span><span>{{ pct(r.progress, 0) }}</span></div>
-          <div class="b-bar"><span class="b-fill" [style.width.%]="100 * r.progress"></span></div>
+          @if (r.rule === 'asert') {
+            <div class="b-lbl mt-2"><span>ASERT: the difficulty adjusts every block{{ r.asert ? ' · ' + scheduleText(r.asert.scheduleOffsetSeconds) : '' }}</span></div>
+          } @else {
+            <div class="b-lbl mt-2"><span>{{ r.rule === 'asert-start' ? 'ASERT starts' : 'retarget' }}: {{ r.blocksLeft | number }} blocks to {{ r.nextRetarget | number }} · ~{{ r.eta * 1000 | date:'MMM d, HH:mm' }}</span><span>{{ pct(r.progress, 0) }}</span></div>
+            <div class="b-bar"><span class="b-fill" [style.width.%]="100 * r.progress"></span></div>
+          }
         </ng-container>
         <div class="b-lbl mt-2"><span>halving: {{ m.halving.blocksLeft | number }} blocks to {{ m.halving.nextHalving | number }}</span><span>{{ pct(m.halving.progress, 0) }}</span></div>
         <div class="b-bar"><span class="b-fill" [style.width.%]="100 * m.halving.progress"></span></div>

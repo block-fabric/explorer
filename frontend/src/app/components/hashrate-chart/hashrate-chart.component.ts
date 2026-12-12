@@ -179,6 +179,9 @@ export class HashrateChartComponent implements OnInit {
             hashrates: data.hashrates.map(val => [val.timestamp * 1000, val.avgHashrate]),
             difficulty: diffFixed.map(val => [val.timestamp * 1000, val.difficulty]),
             hashrateMa: hashrateMa,
+            // eCash Explorer: ASERT's first block when the range crosses it: the 288-block retargets before, a point
+            // every 144 blocks after (the difficulty moves every block)
+            asertTime: data.asert && data.hashrates.length && data.hashrates[0].timestamp < data.asert.time ? data.asert.time * 1000 : null,
           });
           this.isLoading = false;
         }),
@@ -409,7 +412,13 @@ export class HashrateChartComponent implements OnInit {
           type: 'line',
           lineStyle: {
             width: 3,
-          }
+          },
+          markLine: data.asertTime ? {
+            symbol: 'none', silent: true,
+            lineStyle: { color: '#f5b83d', type: 'dashed', width: 1 },
+            label: { color: '#f5b83d', fontSize: 10, formatter: 'ASERT: every block' },
+            data: [{ xAxis: data.asertTime }],
+          } : undefined,
         },
         {
           zlevel: 2,

@@ -22,12 +22,22 @@
       <div class="kpi">
         <div class="k-label">Difficulty</div>
         <div class="k-value">{{ diff(d.totals.regularDifficulty ?? d.totals.difficulty) }}</div>
-        <div class="k-sub">{{ d.totals.minDifficultyTip ? 'last regular block (the tip is a min-difficulty one)' : 'of the tip' }} · {{ d.totals.minDifficultyBlocks | number }} min-difficulty blocks</div>
+        <div class="k-sub">{{ d.totals.minDifficultyTip ? 'last regular block (the tip is a min-difficulty one)' : 'of the tip' }}<ng-container *ngIf="d.totals.difficultyChange !== null && d.totals.difficultyChange !== undefined"> · <span [class.pos]="d.totals.difficultyChange > 0" [class.neg]="d.totals.difficultyChange < 0">{{ signed(d.totals.difficultyChange) }}</span> over the {{ windowLabel() }}</ng-container> · {{ d.totals.minDifficultyBlocks | number }} min-difficulty blocks</div>
       </div>
       <div class="kpi" *ngIf="d.retarget as r">
-        <div class="k-label">Next retarget</div>
-        <div class="k-value" [class.pos]="r.change > 0" [class.neg]="r.change < 0">{{ r.change !== null ? (r.change > 0 ? '+' : '') + (r.change * 100 | number:'1.1-1') + '%' : '–' }}</div>
-        <div class="k-sub">{{ r.nextDifficulty !== null ? 'to ' + diff(r.nextDifficulty) + ' · ' : '' }}in {{ r.blocksLeft | number }} blocks, ~{{ r.eta * 1000 | date:'MMM d, HH:mm' }}</div>
+        @if (r.rule === 'asert') {
+          <div class="k-label">Next block <span class="asert-tag" title="ASERT sets every block's difficulty">ASERT</span></div>
+          <div class="k-value" [class.pos]="r.change > 0" [class.neg]="r.change < 0">{{ signed(r.change, false, 2) }}</div>
+          <div class="k-sub">{{ r.nextDifficulty !== null ? 'to ' + diff(r.nextDifficulty) + ' · ' : '' }}{{ r.asert ? schedule(r.asert.scheduleOffsetSeconds) : 'every block' }}</div>
+        } @else if (r.rule === 'asert-start') {
+          <div class="k-label">ASERT starts</div>
+          <div class="k-value">{{ r.blocksLeft | number }} <small>blocks</small></div>
+          <div class="k-sub">at block {{ r.nextRetarget | number }}, ~{{ r.eta * 1000 | date:'MMM d, HH:mm' }}; no retarget there, then every block</div>
+        } @else {
+          <div class="k-label">Next retarget</div>
+          <div class="k-value" [class.pos]="r.change > 0" [class.neg]="r.change < 0">{{ r.change !== null ? (r.change > 0 ? '+' : '') + (r.change * 100 | number:'1.1-1') + '%' : '–' }}</div>
+          <div class="k-sub">{{ r.nextDifficulty !== null ? 'to ' + diff(r.nextDifficulty) + ' · ' : '' }}in {{ r.blocksLeft | number }} blocks, ~{{ r.eta * 1000 | date:'MMM d, HH:mm' }}</div>
+        }
       </div>
       <div class="kpi">
         <div class="k-label">Block time</div>
@@ -94,7 +104,7 @@
         <div class="chart" *browserOnly echarts [initOpts]="chartInitOptions" [options]="charts.hashrate"></div>
       </div>
       <div class="box">
-        <h5>Difficulty per block <small>retargets every {{ d.retarget?.interval || 2016 }} blocks; orange: a test network's min-difficulty blocks</small></h5>
+        <h5>Difficulty per block <small>@if (d.asert?.crosses) {288-block windows until block {{ d.asert.height | number }}, then ASERT, every block (dashed line)} @else if (d.asert?.inWindow) {ASERT: adjusts every block} @else {retargets every {{ d.retarget?.interval || 2016 }} blocks}@if (d.totals.minDifficultyBlocks) {; orange: a test network's min-difficulty blocks}@if (d.blocks > 1500) {; every {{ (d.blocks / 1500) | number:'1.0-0' }}th block or so}</small></h5>
         <div class="chart" *browserOnly echarts [initOpts]="chartInitOptions" [options]="charts.difficulty"></div>
       </div>
     </div>
@@ -108,11 +118,25 @@
         <h5>Difficulty adjustment and epochs</h5>
         <div class="rules">
           <div><span>Algorithm</span><b>{{ algorithm(d.retarget) }}</b></div>
-          <ng-container *ngIf="d.retarget as r">
+          <ng-container *ngIf="(d.retarget?.rule === 'asert' ? d.retarget : null) as r">
+            <ng-container *ngIf="r.asert as a; else noAnchor">
+              <div><span>Next block</span><b>{{ a.nextHeight | number }}: {{ diff(a.nextDifficulty) }} ({{ signed(a.nextChange, true, 2) }}) · bits {{ hex(a.nextBits) }}</b></div>
+              <div><span>Schedule</span><b>{{ schedule(a.scheduleOffsetSeconds) }}</b></div>
+              <div><span>Each hour later</span><b>{{ signed(a.changePerHour, true, 2) }} difficulty; 48 h: −50%</b></div>
+              <div *ngIf="a.recent as rc"><span>Last {{ rc.blocks | number }} blocks</span><b>{{ secs(rc.pace) }} per block · {{ signed(rc.change, true) }}</b></div>
+              <div *ngIf="a.projection as pj"><span>{{ pj.blocks | number }} more at that pace</span><b>{{ diff(pj.difficulty) }} ({{ signed(pj.change, true) }}) at block {{ pj.height | number }}</b></div>
+            </ng-container>
+            <ng-template #noAnchor><div><span>Next block</span><b>ASERT's anchor (block {{ (r.asertHeight ?? 1) - 1 | number }}) is not indexed</b></div></ng-template>
+          </ng-container>
+          <ng-container *ngIf="(d.retarget?.rule !== 'asert' ? d.retarget : null) as r">
             <div><span>Period</span><b>blocks {{ r.periodStart | number }}–{{ r.nextRetarget - 1 | number }}</b></div>
             <div><span>Pace so far</span><b>{{ r.avgBlockTime !== null ? secs(r.avgBlockTime) + ' per block' : '–' }}</b></div>
-            <div><span>Estimated next difficulty</span><b>{{ r.nextDifficulty !== null ? diff(r.nextDifficulty) + ' (' + (r.change > 0 ? '+' : '') + (r.change * 100 | number:'1.1-1') + '%)' : '–' }}</b></div>
-            <div><span>Retarget</span><b>block {{ r.nextRetarget | number }} · ~{{ r.eta * 1000 | date:'MMM d, y HH:mm' }}</b></div>
+            @if (r.rule === 'asert-start') {
+              <div><span>ASERT from</span><b>block {{ r.nextRetarget | number }} · ~{{ r.eta * 1000 | date:'MMM d, y HH:mm' }}, from the current difficulty</b></div>
+            } @else {
+              <div><span>Estimated next difficulty</span><b>{{ r.nextDifficulty !== null ? diff(r.nextDifficulty) + ' (' + (r.change > 0 ? '+' : '') + (r.change * 100 | number:'1.1-1') + '%)' : '–' }}</b></div>
+              <div><span>Retarget</span><b>block {{ r.nextRetarget | number }} · ~{{ r.eta * 1000 | date:'MMM d, y HH:mm' }}</b></div>
+            }
             <div *ngIf="r.minDifficultyAfter"><span>Min-difficulty block allowed</span><b>if none is found by {{ r.minDifficultyAfter * 1000 | date:'HH:mm:ss' }} (20 min after the tip)</b></div>
             <div class="wide prog"><div class="prog-l"><span>Period progress</span><b>{{ pct(r.progress, 1) }}</b></div>
               <div class="bar"><div class="fill" [style.width.%]="100 * r.progress"></div></div>
@@ -124,10 +148,16 @@
             <div class="bar"><div class="fill" [style.width.%]="100 * d.halving.progress"></div></div>
             <small class="muted">{{ d.halving.blocksLeft | number }} blocks left at 10 min each</small></div>
         </div>
-        <p class="hint small mt-3 mb-0" *ngIf="d.retarget?.rule === 'dampened'; else bitcoinHint">Every 288 blocks the difficulty
+        <p class="hint small mt-3 mb-0" *ngIf="d.retarget?.rule === 'asert'">Every block's difficulty follows how far the chain is
+          from its schedule of one block every 10 minutes since block {{ (d.retarget.asertHeight ?? 1) - 1 | number }}: each 48 hours behind halve it,
+          each 48 hours ahead double it. The next block's is exact; the projection assumes the recent pace.</p>
+        <p class="hint small mt-3 mb-0" *ngIf="d.retarget?.rule === 'asert-start'">This is the last 288-block period: at block
+          {{ d.retarget.nextRetarget | number }} ASERT takes over, starting from the current difficulty, and adjusts it every block from
+          there, by how far the chain is from 10 minutes per block (48 hours behind schedule halve it).</p>
+        <p class="hint small mt-3 mb-0" *ngIf="d.retarget?.rule === 'dampened'">Every 288 blocks the difficulty
           moves a seventh of the way towards what would have made the last 288 blocks take two days at 10 minutes per block.
           The estimate above assumes the rest of the period keeps the pace so far.</p>
-        <ng-template #bitcoinHint><p class="hint small mt-3 mb-0">Every 2016 blocks the difficulty is set so that the last period would have taken two weeks
+        <ng-template [ngIf]="d.retarget?.rule === 'bitcoin' || d.retarget?.rule === 'fork' || !d.retarget?.rule"><p class="hint small mt-3 mb-0">Every 2016 blocks the difficulty is set so that the last period would have taken two weeks
           at 10 minutes per block<ng-container *ngIf="d.retarget?.rule === 'fork'">, except at the fork block, whose difficulty is fixed</ng-container>.
           The estimate above assumes the rest of the period keeps the pace so far.</p></ng-template>
       </div>
