@@ -22,11 +22,19 @@ export interface Network {
    * absent) by eCash's dampened rule. Null: no fork (testnet is testnet4's chain).
    */
   fork: { height: number; bits: number; interval?: number } | null;
+  /**
+   * eCash's ASERT (ecash-com/bitcoin PR #6, eCash 1.3.0; Backbone 0.2.9; the node's getblockchaininfo:
+   * ecx_asert_height): from block `height` every block's difficulty is aserti3-2d's (Bitcoin Cash's), anchored at the
+   * block before it, with a `halfLife` in seconds; no retarget windows from there. Absent: none.
+   */
+  asert?: { height: number; halfLife: number };
 }
 
 export const NETWORKS: Record<NetworkId, Network> = {
   // ecash-v1.1.0-core31.1 (src/kernel/chainparams.cpp): difficulty 2.6e9 at the fork, then 288-block retargets
-  ecash: { id: 'ecash', name: 'Mainnet', bech32: 'bc', minDifficultyBlocks: false, fork: { height: 973728, bits: 0x1901a6e1, interval: 288 } },
+  ecash: { id: 'ecash', name: 'Mainnet', bech32: 'bc', minDifficultyBlocks: false, fork: { height: 973728, bits: 0x1901a6e1, interval: 288 },
+    // eCash 1.3.0: aserti3-2d from block 987,840 (anchor 987,839), a 2-day half-life
+    asert: { height: 987840, halfLife: 172800 } },
   // difficulty 1e9 at the fork, then Bitcoin's retarget
   ecashbeta: { id: 'ecashbeta', name: 'Betanet', bech32: 'bc', minDifficultyBlocks: false, fork: { height: 967680, bits: 0x19044b7e } },
   ecashtest: { id: 'ecashtest', name: 'Testnet', bech32: 'tb', minDifficultyBlocks: true, fork: null },

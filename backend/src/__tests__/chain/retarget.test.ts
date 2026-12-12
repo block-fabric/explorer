@@ -1,5 +1,8 @@
 import { NETWORKS } from '../../chain/networks';
-import { bitsChange, bitsToDifficulty, estimateFactor, forkDifficulty, interval, isRetarget, nextRetarget, periodStart } from '../../chain/retarget';
+import {
+  asertHeight, bitsChange, bitsToDifficulty, estimateFactor, forkDifficulty, interval, isAsert, isRecordedAdjustment, isRetarget,
+  lastRecordedAdjustment, nextRetarget, periodStart,
+} from '../../chain/retarget';
 
 // eCash's retarget (ecash-v1.1.0-core31.1, src/pow.cpp): Bitcoin's up to the fork block, its fixed bits there, then
 // mainnet's dampened 288-block retarget; betanet keeps Bitcoin's after its fork.
@@ -55,5 +58,43 @@ describe('eCash retarget', () => {
     expect(() => bitsChange(0x17022d5f, 0x1901a6e1)).not.toThrow();
     expect(bitsChange(0x17022d5f, 0x1901a6e1)).toBeLessThan(-99.99);
     expect(bitsChange(0x1d00ffff, 0x1d00ffff)).toBe(0);
+  });
+
+  test('ASERT from block 987,840: the last window ends there, then a period of one block', () => {
+    const A = 987840;
+    expect(asertHeight(main)).toBe(A);
+    expect(asertHeight(beta)).toBeNull();
+    expect((A - FORK) % 288).toBe(0);
+    expect(isAsert(A - 1, main)).toBe(false);
+    expect(isAsert(A, main)).toBe(true);
+    // the last window before it: 987,552..987,839, ending at ASERT's first block
+    expect(interval(A - 1, main)).toBe(288);
+    expect(periodStart(A - 1, main)).toBe(A - 288);
+    expect(nextRetarget(A - 1, main)).toBe(A);
+    expect(nextRetarget(A - 300, main)).toBe(A - 288);
+    // from it, every block
+    expect(interval(A, main)).toBe(1);
+    expect(periodStart(A + 5, main)).toBe(A + 5);
+    expect(nextRetarget(A + 5, main)).toBe(A + 6);
+    expect(isRetarget(A + 7, main)).toBe(true);
+    // no dampened retarget predicted at 987,840: ASERT starts from the current difficulty
+    expect(estimateFactor(A, 300, 1e15, main)).toBe(1);
+    expect(estimateFactor(A - 288, 300, 1, main)).toBeCloseTo(7 / 6.5, 10);
+    // betanet: Bitcoin's windows still
+    expect(interval(A + 5, beta)).toBe(2016);
+  });
+
+  test('the adjustments recorded: the retargets, then ASERT\'s first block and one every 144 blocks', () => {
+    const A = 987840;
+    expect(isRecordedAdjustment(A - 288, main)).toBe(true);
+    expect(isRecordedAdjustment(A - 1, main)).toBe(false);
+    expect(isRecordedAdjustment(A, main)).toBe(true);
+    expect(isRecordedAdjustment(A + 1, main)).toBe(false);
+    expect(isRecordedAdjustment(A + 144, main)).toBe(true);
+    expect(isRecordedAdjustment(A + 288, main)).toBe(true);
+    expect(lastRecordedAdjustment(A - 1, main)).toBe(A - 288);
+    expect(lastRecordedAdjustment(A, main)).toBe(A);
+    expect(lastRecordedAdjustment(A + 200, main)).toBe(A + 144);
+    expect(lastRecordedAdjustment(A + 200, beta)).toBe(periodStart(A + 200, beta));
   });
 });
