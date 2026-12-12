@@ -16,7 +16,7 @@
           ASERT: the difficulty adjusts every block · block {{ epochData.newDifficultyHeight | number }}<ng-container *ngIf="epochData.asertSchedule"> · {{ epochData.asertSchedule }}</ng-container>
         </div>
         <div class="asert-line" *ngIf="epochData.asert && !epochData.asert.active">
-          ASERT from block {{ epochData.asert.activationHeight | number }}, in {{ epochData.asert.blocksLeft | number }} blocks: then the difficulty adjusts every block
+          ASERT from block {{ epochData.asert.activationHeight | number }}, in {{ epochData.asertBlocksLeft | number }} blocks: then the difficulty adjusts every block
         </div>
         <div class="epoch-progress" *ngIf="!epochData.asert?.active">
           <svg #epochSvg class="epoch-blocks" height="22px" width="100%" viewBox="0 0 224 9" shape-rendering="crispEdges" preserveAspectRatio="none">

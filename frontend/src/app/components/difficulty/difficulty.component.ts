@@ -24,6 +24,8 @@ interface EpochProgress {
   /** eCash Explorer: ASERT (api/difficulty-adjustment.ts), and the chain against its schedule in words */
   asert?: AsertInfo;
   asertSchedule?: string;
+  /** before ASERT: the blocks until its first block */
+  asertBlocksLeft?: number;
 }
 
 type BlockStatus = 'mined' | 'behind' | 'ahead' | 'next' | 'remaining';
@@ -173,6 +175,7 @@ export class DifficultyComponent implements OnInit {
           adjustedTimeAvg: da.adjustedTimeAvg,
           asert: da.asert,
           asertSchedule: da.asert?.active ? scheduleText(da.asert.scheduleOffsetSeconds) : undefined,
+          asertBlocksLeft: da.asert && da.asert.active === false ? da.asert.blocksLeft : undefined,
         };
         return data;
       })
